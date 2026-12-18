@@ -1,72 +1,62 @@
-# AWS S3 Bucket Security Scanner 🛡️
+# S3 Public Exposure Scanner 🛡️
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)
+[![ci](https://github.com/Null-bin/s3-security-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/Null-bin/s3-security-scanner/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-Um script de linha de comando em Python para auditar a segurança de buckets S3 em uma conta AWS, identificando configurações que podem levar à exposição pública de dados.
+CLI em Python que audita **todos os buckets S3** de uma conta AWS e aponta quais estão **expostos publicamente** e quais estão **a uma mudança de serem expostos**.
 
-## 🎯 O Problema
+## O problema
 
-Buckets S3 mal configurados são uma das causas mais comuns de vazamento de dados na nuvem. Um simples erro ao aplicar permissões pode expor arquivos sensíveis a qualquer pessoa na internet. Realizar auditorias manuais em dezenas ou centenas de buckets é um processo lento e sujeito a falhas.
+Bucket S3 mal configurado continua sendo uma das maiores causas de vazamento de dados em nuvem. Revisar manualmente dezenas de buckets, cada um com Block Public Access, bucket policy e ACL, é lento e sujeito a erro.
 
-Este projeto nasceu da necessidade de automatizar essa verificação, fornecendo um relatório rápido e claro sobre o estado de segurança dos buckets S3 de uma conta.
+## O que é verificado
 
-## ✨ Funcionalidades (Features)
+| Verificação | API |
+|---|---|
+| Block Public Access **do bucket** e **da conta** (as duas camadas combinadas) | `GetBucketPublicAccessBlock`, `s3control:GetPublicAccessBlock` |
+| Bucket policy pública, segundo a avaliação da própria AWS | `GetBucketPolicyStatus` |
+| ACL concedendo acesso a `AllUsers` / `AuthenticatedUsers` | `GetBucketAcl` |
 
-* **Listagem Automática:** Conecta-se à sua conta AWS e lista todos os buckets S3 existentes.
-  
-* **Análise de Bloco de Acesso Público (PAB):** Verifica se o *Public Access Block*, a principal camada de proteção moderna da AWS, está corretamente configurado para cada bucket.
-  
-* **Análise de Listas de Controle de Acesso (ACLs):** Inspeciona as ACLs (método legado) para identificar permissões perigosas concedidas a grupos como `AllUsers` ou `AuthenticatedUsers`.
-  
-* **Relatório Intuitivo:** Exibe um output claro no terminal, usando cores para diferenciar buckets seguros (🟢) de buckets com potenciais falhas de configuração (🔴).
+## Classificação
 
-## Demonstração
+| Status | Significado |
+|---|---|
+| 🔴 `PUBLICO` | Policy ou ACL concede acesso público e o BPA não bloqueia |
+| 🟡 `EM_RISCO` | Não está público, mas o Block Public Access está incompleto |
+| 🟢 `OK` | BPA completo e nenhuma concessão pública |
 
-**Exemplo de Saída no Terminal:**
+## Uso
 
-![Exemplo de output do S3 Scanner](https://i.imgur.com/example.png)  
-
-
-Iniciando varredura de buckets S3...
-
-🟢 BUCKET SEGURO: meu-bucket-privado-corp
-
-🟢 BUCKET SEGURO: logs-da-aplicacao-seguros
-
-🔴 BUCKET PÚBLICO: meu-site-estatico-publico | Motivo: [Alerta: ACL concede acesso a AllUsers]
-
-🔴 BUCKET PÚBLICO: bucket-com-erro-config | Motivo: [Alerta: NENHUM Bloco de Acesso Público configurado]
-
-### 🛠️ Tecnologias Utilizadas
-Python 3: Linguagem principal do projeto.
-
-Boto3: A SDK oficial da AWS para Python, usada para interagir com a API do S3.
-
-AWS CLI: Necessária para a configuração inicial das credenciais de acesso à AWS.
-
-### ⚙️ Pré-requisitos e Instalação
-Antes de começar, você precisa ter o Python 3, a AWS CLI e as suas credenciais da AWS configuradas.
-
-#### 1-Clone o repositório:
-git clone [https://github.com/](https://github.com/)Null-bin/Null-bin.git
-
-cd AWS_Automations
-
-#### 2-(Opcional, mas recomendado) Crie um ambiente virtual:
-python -m venv venv
-source venv/bin/activate  # No Windows: venv\Scripts\activate
-
-#### 3-Instale as dependências:
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-(Certifique-se de ter um arquivo requirements.txt com boto3 dentro dele).
 
-#### 4-Configure suas credenciais AWS: Se ainda não tiver feito, configure suas credenciais de acesso. O script usará as mesmas credenciais.
-aws configure
+python s3_scanner.py                    # credenciais padrão do AWS CLI
+python s3_scanner.py --profile auditoria
+python s3_scanner.py --json > s3.json   # para SIEM/SOAR
+```
 
-### 🚀 Como Executar
-Para rodar o scanner, simplesmente execute o script principal:
-O script irá autenticar-se automaticamente usando suas credenciais configuradas e começará a análise, imprimindo os resultados diretamente no seu terminal.
+Exemplo de saída:
 
-#### 📄 Licença
-Este projeto está sob a licença MIT. Veja o arquivo LICENSE para mais detalhes.
+```
+🟢 OK       logs-aplicacao
+🟡 EM_RISCO dados-analytics | Block Public Access incompleto: BlockPublicPolicy, RestrictPublicBuckets
+🔴 PUBLICO  site-estatico | ACL concede READ a AllUsers; Block Public Access incompleto: IgnorePublicAcls
+```
+
+O **exit code é 1** quando existe algum bucket `PUBLICO`, então o scanner também funciona como *gate* em pipelines.
+
+## Permissões (privilégio mínimo)
+
+O scanner é **somente leitura**. Use a policy em [`iam-policy.json`](iam-policy.json), de preferência numa role dedicada de auditoria.
+
+## Testes
+
+```bash
+pip install pytest && pytest -q
+```
+
+## Licença
+
+[MIT](LICENSE)
